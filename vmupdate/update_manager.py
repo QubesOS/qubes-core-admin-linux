@@ -172,36 +172,19 @@ class UpdateManager:
             print(*args, file=sys.stdout, flush=True)
 
 
-class TerminalMultiBar:
-    """
-    Handles multiple progress bars in terminal.
-    """
-
-    def __init__(self) -> None:
-        self.progresses: list[SimpleTerminalBar] = []
-
-    def print(self) -> None:
-        for progress in self.progresses:
-            print(progress, file=sys.stderr, flush=True)
-
-
 class SimpleTerminalBar:
     """
-    Simple progress bar for terminal output. Could be used by TerminalMultiBar.
+    Simple progress bar for terminal output, one line per change of the
+    status or of the whole percent.
     """
 
-    PARENT_MULTI_BAR = None
     DOWNLOAD_ONLY = False
 
-    def __init__(
-        self, total: int | float, position: int, desc: Optional[str]
-    ) -> None:
-        assert SimpleTerminalBar.PARENT_MULTI_BAR is not None
-        assert position == len(SimpleTerminalBar.PARENT_MULTI_BAR.progresses)
-        SimpleTerminalBar.PARENT_MULTI_BAR.progresses.append(self)
+    def __init__(self, total: int | float, position: int, desc: str) -> None:
         self.desc: str = desc
         self.progress: float | None = 0.0
         self.total: int | float = total
+        self._printed: tuple[str, int | None] | None = None
 
     def __str__(self) -> str:
         info = None
@@ -227,27 +210,36 @@ class SimpleTerminalBar:
         if total is not None:
             self.total = total
         self.progress = None
-        assert SimpleTerminalBar.PARENT_MULTI_BAR is not None
-        SimpleTerminalBar.PARENT_MULTI_BAR.print()
+        self._print()
 
     def update(self, progress: float) -> None:
         if self.progress is None:
             self.progress = 0.0
         self.progress += progress
-        assert SimpleTerminalBar.PARENT_MULTI_BAR is not None
-        SimpleTerminalBar.PARENT_MULTI_BAR.print()
+        self._print()
 
     def set_description(self, desc: str) -> None:
         self.desc = desc
-        assert SimpleTerminalBar.PARENT_MULTI_BAR is not None
-        SimpleTerminalBar.PARENT_MULTI_BAR.print()
+        self._print()
+
+    def _print(self) -> None:
+        """
+        Print the line of this bar if its status or its whole percent
+        changed since it was last printed.
+        """
+        percent = None if self.progress is None else int(self.progress)
+        if (self.desc, percent) == self._printed:
+            return
+        self._printed = (self.desc, percent)
+        line = str(self)
+        if line:
+            print(line, file=sys.stderr, flush=True)
 
     def close(self) -> None:
         """Implementation of tqdm API"""
 
     @staticmethod
     def reinit_class(download_only: bool = False) -> None:
-        SimpleTerminalBar.PARENT_MULTI_BAR = TerminalMultiBar()
         SimpleTerminalBar.DOWNLOAD_ONLY = download_only
 
 
