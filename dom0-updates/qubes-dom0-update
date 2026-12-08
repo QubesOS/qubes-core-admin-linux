@@ -559,10 +559,12 @@ fi
 
 if [ "$REBOOT_REQUIRED" = 1 ]; then
     echo "This upgrade requires system restart before doing anything else."
-    echo -n "Do you want to restart now? [Y/n] "
-    read answer
-    if [ "$answer" != "n" ] && [ "$answer" != "N" ]; then
-        reboot
+    if [ -t 0 ]; then
+        echo -n "Do you want to restart now? [y/N] "
+        read answer
+        if [ "$answer" = "y" ] || [ "$answer" = "Y" ]; then
+            reboot
+        fi
     fi
 fi
 exit "$RETCODE"
