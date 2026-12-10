@@ -21,6 +21,9 @@
 import io
 from unittest.mock import Mock, patch
 
+import pytest
+
+from vmupdate.agent.source.status import FormatedLine, StatusInfo
 from vmupdate.qube_connection import QubeConnection
 
 
@@ -115,6 +118,44 @@ def test_limited_lines_byte_count():
 def test_limited_lines_last_line_without_newline():
     lines = list(QubeConnection._limited_lines(io.BytesIO(b"a\nb")))
     assert lines == [b"a\n", b"b"]
+
+
+@pytest.mark.parametrize(
+    "stderr, progress, text",
+    [
+        (
+            b"0\n10.5\nnan\ninf\n-Infinity\n1e999\n-3\n250\n42\n100\n7\n",
+            [0.0, 10.5, 42.0, 100.0],
+            ["nan", "inf", "-Infinity", "1e999", "-3", "250", "7"],
+        ),
+        (
+            b"dom0 updating 0.0\ngarbage\n   \n12 monkeys\n1.2.3\n0x10\n\x1b[31m5\n50\n",
+            [0.0, 50.0],
+            ["garbage", "   ", "12 monkeys", "1.2.3", "0x10", "[31m5"],
+        ),
+    ],
+    ids=["numbers", "text"],
+)
+def test_only_numbers_from_0_to_100_are_progress(stderr, progress, text):
+    qube = Mock()
+    qube.name = "untrusted"
+    qube.klass = "TemplateVM"
+    proc = Mock(stdout=io.BytesIO(b""), stderr=io.BytesIO(stderr))
+    proc.wait.return_value = 0
+    qube.run_service.return_value = proc
+    status_notifier = Mock()
+    qconn = QubeConnection(
+        qube,
+        "/run/qubes-update/",
+        cleanup=False,
+        logger=Mock(),
+        show_progress=True,
+        status_notifier=status_notifier,
+    )
+    qconn.run_entrypoint(["entrypoint"], agent_args=None)
+    msgs = [call.args[0] for call in status_notifier.put.call_args_list]
+    assert [m.info for m in msgs if isinstance(m, StatusInfo)] == progress
+    assert [m.message for m in msgs if isinstance(m, FormatedLine)] == text
 
 
 @patch.object(QubeConnection, "MAX_OUTPUT_BYTES", 4)

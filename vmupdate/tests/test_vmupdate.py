@@ -20,14 +20,18 @@
 # USA.
 import itertools
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
 import qubesadmin
 from vmupdate.agent.source.common.exit_codes import EXIT
 from vmupdate.tests.conftest import generate_vm_variations, TestVM, Features
-from vmupdate.agent.source.status import FinalStatus
+from vmupdate.agent.source.status import FinalStatus, StatusInfo
+from vmupdate.update_manager import (
+    MultipleUpdateMultipleProgressBar,
+    SimpleTerminalBar,
+)
 from vmupdate.vmupdate import main
 from vmupdate import vmupdate
 
@@ -53,7 +57,93 @@ class Subproc:
         pass
 
 
-@patch("vmupdate.update_manager.TerminalMultiBar.print")
+@pytest.mark.parametrize("download_only", [False, True])
+@patch("multiprocessing.Pool")
+@patch("multiprocessing.Manager")
+def test_progress_printed_once_per_whole_percent(
+    mp_manager, mp_pool, test_manager, test_pool, capsys, download_only
+):
+    # what --just-print-progress prints when 6 qubes report 200 steps each
+    mp_manager.return_value = test_manager
+    mp_pool.return_value = test_pool
+    qubes = []
+    for i in range(6):
+        qube = Mock()
+        qube.name = f"vm{i}"
+        qubes.append(qube)
+    SimpleTerminalBar.reinit_class(download_only)
+    progress_bar = MultipleUpdateMultipleProgressBar(
+        dummy=False,
+        output=SimpleTerminalBar,
+        max_concurrency=1,
+        printer=None,
+    )
+    try:
+        for qube in qubes:
+            progress_bar.add_bar(qube.name)
+        for step in range(1, 201):
+            for qube in qubes:
+                progress_bar.status_notifier.put(
+                    StatusInfo.updating(qube, step / 2)
+                )
+        for qube in qubes:
+            progress_bar.status_notifier.put(
+                StatusInfo.done(qube, FinalStatus.SUCCESS)
+            )
+        progress_bar.feeding()
+    finally:
+        progress_bar.close()
+        SimpleTerminalBar.reinit_class()
+    lines = capsys.readouterr().err.splitlines()
+    # each qube: its own line at 0, 1, ..., 100 % and, unless it only
+    # downloads, its final status; no other and no empty lines
+    done = [] if download_only else ["done success"]
+    assert len(lines) == 6 * (101 + len(done))
+    for qube in qubes:
+        own = [line for line in lines if line.startswith(f"{qube.name} ")]
+        assert own == [
+            f"{qube.name} updating {float(percent)}" for percent in range(101)
+        ] + [f"{qube.name} {status}" for status in done]
+
+
+@patch("multiprocessing.Pool")
+@patch("multiprocessing.Manager")
+def test_reset_bar_starts_at_first_value(
+    mp_manager, mp_pool, test_manager, test_pool, capsys
+):
+    # dom0's bar is reset as in UpdateManager.run(): its progress continues
+    # that of another process, so it must not print 0 % first
+    mp_manager.return_value = test_manager
+    mp_pool.return_value = test_pool
+    dom0 = Mock()
+    dom0.name = "dom0"
+    SimpleTerminalBar.reinit_class()
+    progress_bar = MultipleUpdateMultipleProgressBar(
+        dummy=False,
+        output=SimpleTerminalBar,
+        max_concurrency=1,
+        printer=None,
+    )
+    try:
+        progress_bar.add_bar(dom0.name)
+        progress_bar.progress_bars[dom0.name].reset()
+        for value in (55.0, 55.5, 70.25, 100.0):
+            progress_bar.status_notifier.put(StatusInfo.updating(dom0, value))
+        progress_bar.status_notifier.put(
+            StatusInfo.done(dom0, FinalStatus.SUCCESS)
+        )
+        progress_bar.feeding()
+    finally:
+        progress_bar.close()
+    assert capsys.readouterr().err.splitlines() == [
+        "dom0 pending None",
+        "dom0 updating 55.0",
+        "dom0 updating 70.25",
+        "dom0 updating 100.0",
+        "dom0 done success",
+    ]
+
+
 @patch("os.chmod")
 @patch("os.chown")
 @patch("logging.FileHandler")
@@ -71,7 +161,6 @@ def test_preselection(
     _log_file,
     _chmod,
     _chown,
-    _print,
     test_qapp,
     test_manager,
     test_pool,
@@ -284,7 +373,6 @@ def test_preselection(
     assert not fails
 
 
-@patch("vmupdate.update_manager.TerminalMultiBar.print")
 @patch("os.chmod")
 @patch("os.chown")
 @patch("logging.FileHandler")
@@ -302,7 +390,6 @@ def test_selection(
     _log_file,
     _chmod,
     _chown,
-    _print,
     test_qapp,
     test_manager,
     test_pool,
@@ -375,7 +462,6 @@ def test_selection(
     assert not fails
 
 
-@patch("vmupdate.update_manager.TerminalMultiBar.print")
 @patch("os.chmod")
 @patch("os.chown")
 @patch("logging.FileHandler")
@@ -395,7 +481,6 @@ def test_restarting(
     _log_file,
     _chmod,
     _chown,
-    _print,
     test_qapp,
     test_manager,
     test_pool,
@@ -512,7 +597,6 @@ def test_restarting(
 stat = FinalStatus
 
 
-@patch("vmupdate.update_manager.TerminalMultiBar.print")
 @patch("os.chmod")
 @patch("os.chown")
 @patch("logging.FileHandler")
@@ -629,7 +713,6 @@ def test_return_codes(
     _log_file,
     _chmod,
     _chown,
-    _print,
     test_qapp,
     test_manager,
     test_pool,
@@ -669,7 +752,6 @@ def test_return_codes(
     assert retcode == expected_retcode
 
 
-@patch("vmupdate.update_manager.TerminalMultiBar.print")
 @patch("os.chmod")
 @patch("os.chown")
 @patch("logging.FileHandler")
@@ -685,7 +767,6 @@ def test_error(
     _log_file,
     _chmod,
     _chown,
-    _print,
     test_qapp,
     test_manager,
     test_pool,
@@ -714,7 +795,6 @@ def test_error(
     assert retcode == EXIT.ERR
 
 
-@patch("vmupdate.update_manager.TerminalMultiBar.print")
 @patch("os.chmod")
 @patch("os.chown")
 @patch("logging.FileHandler")
@@ -734,7 +814,6 @@ def test_error_apply(
     _log_file,
     _chmod,
     _chown,
-    _print,
     test_qapp,
     monkeypatch,
     action,
@@ -773,7 +852,6 @@ def test_error_apply(
     assert retcode == code
 
 
-@patch("vmupdate.update_manager.TerminalMultiBar.print")
 @patch("os.chmod")
 @patch("os.chown")
 @patch("logging.FileHandler")
@@ -783,7 +861,6 @@ def test_error_usage_wrong_param(
     _log_file,
     _chmod,
     _chown,
-    _print,
     test_qapp,
 ):
     _dom0 = TestVM("dom0", test_qapp, klass="AdminVM")

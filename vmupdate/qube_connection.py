@@ -339,16 +339,12 @@ class QubeConnection:
             if not line:
                 continue
             if not progress_finished:
-                try:
-                    progress = float(line)
-                except ValueError:
-                    try:
-                        progress = float(line.split()[-1])
-                    except ValueError:
-                        self.status_notifier.put(
-                            FormatedLine(self.qube.name, "err", line)
-                        )
-                        continue
+                progress = self._parse_progress(line)
+                if progress is None:
+                    self.status_notifier.put(
+                        FormatedLine(self.qube.name, "err", line)
+                    )
+                    continue
 
                 if progress == 100.0:
                     progress_finished = True
@@ -364,6 +360,23 @@ class QubeConnection:
         self.logger.debug("Agent stderr closed.")
 
         return b""
+
+    @staticmethod
+    def _parse_progress(line: str) -> Optional[float]:
+        """
+        Return the percentage at the end of a line from the qube, or None if
+        the line does not end with a number from 0 to 100.
+        """
+        words = line.split()
+        if not words:
+            return None
+        try:
+            progress = float(words[-1])
+        except ValueError:
+            return None
+        if not 0.0 <= progress <= 100.0:
+            return None
+        return progress
 
     def _collect_stdout(self, proc: subprocess.Popen) -> bytes:
         if proc.stdout is None:
