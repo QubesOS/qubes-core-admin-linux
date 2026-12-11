@@ -1,0 +1,4 @@
+# Apply the raised limit when xen_gntalloc was already loaded in an older
+# initramfs with the kernel's 1024-page default, without overriding custom
+# /etc/modprobe.d settings.
+ACTION=="add", SUBSYSTEM=="module", KERNEL=="xen_gntalloc", ATTR{parameters/limit}=="1024", ATTR{parameters/limit}="65536"
