@@ -1,0 +1,50 @@
+#!/bin/bash
+#
+# Usage: qubes-export-repo-keys KEYRING [OPTION]...
+#
+# Write the signing keys of the dom0 repositories that dnf uses with the given
+# options to KEYRING. qubes-dom0-update passes the options that it sends to the
+# UpdateVM's dnf, so KEYRING holds the keys of the repositories that the
+# packages come from.
+
+keyring=$1
+shift
+
+# Only these options change which repositories dnf uses, or the release and
+# variables in their gpgkey. --dump-repo-config refuses options of dnf
+# commands, like --allowerasing, and with a command dnf would also run it.
+repo_opts=()
+for opt; do
+    case $opt in
+        --enablerepo=*|--disablerepo=*|--enable-repo=*|--disable-repo=*|\
+        --repo=*|--repoid=*|--releasever=*|--setopt=*|--setvar=*)
+            repo_opts+=( "$opt" )
+            ;;
+    esac
+done
+
+config=$(dnf -q --setopt=reposdir=/etc/yum.repos.d "${repo_opts[@]}" \
+        --dump-repo-config='*') || exit
+
+keys=()
+while read -r url; do
+    if [[ "$url" = file:///* ]] && [ -r "${url#file://}" ]; then
+        keys+=( "${url#file://}" )
+    else
+        echo "WARNING: cannot use signing key $url" >&2
+    fi
+done < <(awk '
+    /^======== / { if (enabled) printf "%s", urls; enabled = 0; urls = "" }
+    $1 == "enabled" && $2 == "=" { enabled = ($3 == "1") }
+    $1 == "gpgkey" && $2 == "=" {
+        n = split(substr($0, index($0, "=") + 1), k, /[ ,]+/)
+        for (i = 1; i <= n; i++) if (k[i] != "") urls = urls k[i] "\n"
+    }
+    END { if (enabled) printf "%s", urls }' <<< "$config" | sort -u)
+
+if [ "${#keys[@]}" -eq 0 ]; then
+    echo "ERROR: cannot find signing keys of the enabled repositories" >&2
+    exit 1
+fi
+# qubes-receive-updates reads it as the user who runs qrexec services
+cat -- "${keys[@]}" > "$keyring" && chmod 0644 -- "$keyring"

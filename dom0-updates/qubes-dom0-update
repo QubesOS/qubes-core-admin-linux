@@ -265,6 +265,11 @@ if [ -n "$CLEAN" ]; then
 fi
 rm -f /var/lib/qubes/updates/errors
 
+# qubes-receive-updates accepts packages only while this file exists, and only
+# if one of the keys in it signed them
+UPDATES_KEYRING=/var/lib/qubes/updates/keyring.asc
+rm -f -- "$UPDATES_KEYRING"
+
 # Synopsis: check_mounted MOUNTPOINT
 check_mounted() {
     local CHOICE
@@ -349,6 +354,11 @@ if [ -n "$base_vm" ]; then
     fi
 fi
 
+if [ "$REMOTE_ONLY" != 1 ]; then
+    trap 'rm -f -- "$UPDATES_KEYRING"' EXIT
+    /usr/lib/qubes/qubes-export-repo-keys "$UPDATES_KEYRING" \
+        "${UPDATEVM_OPTS[@]}" || exit 1
+fi
 
 if [ "$PROGRESS_REPORTING" == "1" ] && [ "$OLD_VERSION" == "0" ]; then
     CMD="/usr/lib/qubes/qubes-download-dom0-updates-init.sh"
@@ -426,6 +436,8 @@ if [[ "$REMOTE_ONLY" = '1' ]] || [ "${RETCODE-0}" -ne 0 ]; then
 fi
 # Wait for download completed
 while pidof -x qubes-receive-updates >/dev/null; do sleep 0.5; done
+# Stop accepting packages, after a transfer that is still running
+flock "$UPDATES_KEYRING" rm -f -- "$UPDATES_KEYRING"
 
 if [ -r /var/lib/qubes/updates/errors ]; then
     echo "*** ERROR while receiving updates:" >&2

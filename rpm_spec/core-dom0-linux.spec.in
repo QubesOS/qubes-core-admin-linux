@@ -111,6 +111,8 @@ install -D dom0-updates/qubes-dom0-update $RPM_BUILD_ROOT/usr/bin/qubes-dom0-upd
 install -D dom0-updates/qubes-receive-updates $RPM_BUILD_ROOT/usr/libexec/qubes/qubes-receive-updates
 install -m 0755 -D dom0-updates/qubes-check-reboot-required \
     $RPM_BUILD_ROOT/usr/lib/qubes/qubes-check-reboot-required
+install -m 0755 -D dom0-updates/qubes-export-repo-keys \
+    $RPM_BUILD_ROOT/usr/lib/qubes/qubes-export-repo-keys
 install -m 0644 -D dom0-updates/qubes-check-reboot-required.service \
     $RPM_BUILD_ROOT%_unitdir/qubes-check-reboot-required.service
 install -m 0644 -D dom0-updates/20-qubes-dom0.conf $RPM_BUILD_ROOT/usr/share/dnf5/libdnf.conf.d/20-qubes-dom0.conf
@@ -289,6 +291,7 @@ chmod -x /etc/grub.d/10_linux
 %attr(4750,root,qubes) /usr/libexec/qubes/qfile-dom0-unpacker
 /usr/libexec/qubes/qubes-receive-updates
 /usr/lib/qubes/qubes-check-reboot-required
+/usr/lib/qubes/qubes-export-repo-keys
 %_unitdir/qubes-check-reboot-required.service
 /etc/qubes-rpc/qubes.ReceiveUpdates
 %attr(0664,root,qubes) %config(noreplace) /etc/qubes/policy.d/90-default-linux.policy

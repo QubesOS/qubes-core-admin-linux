@@ -20,6 +20,7 @@
 #
 import os
 import os.path
+import fcntl
 import stat
 import re
 import sys
@@ -33,6 +34,9 @@ updates_dir = "/var/lib/qubes/updates"
 updates_rpm_dir = updates_dir + "/rpm"
 updates_repodata_dir = updates_dir + "/repodata"
 updates_error_file = updates_dir + "/errors"
+# Signing keys of the repositories qubes-dom0-update uses; it removes this
+# file when it no longer expects packages
+updates_keyring = updates_dir + "/keyring.asc"
 
 comps_file = None
 if os.path.exists('/usr/share/qubes/Qubes-comps.xml'):
@@ -65,6 +69,19 @@ def handle_dom0updates(updatevm):
         print('Domain ' + str(source) + ' not allowed to send dom0 updates',
             file=sys.stderr)
         exit(1)
+    try:
+        keyring_fd = os.open(updates_keyring, os.O_RDONLY)
+        fcntl.flock(keyring_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        print('No dom0 update in progress', file=sys.stderr)
+        exit(1)
+    except BlockingIOError:
+        print('Another update transfer is in progress', file=sys.stderr)
+        exit(1)
+    # qubes-dom0-update removes the keyring under this lock when it is done
+    if os.fstat(keyring_fd).st_nlink == 0:
+        print('No dom0 update in progress', file=sys.stderr)
+        exit(1)
     # Clean old packages
     if os.path.exists(updates_rpm_dir):
         shutil.rmtree(updates_rpm_dir)
@@ -81,7 +98,11 @@ def handle_dom0updates(updatevm):
         with tempfile.TemporaryDirectory(
                 dir='/var/tmp',
                 prefix='qubes-updates-tmp',
-                suffix='.UNTRUSTED') as tmp_dir:
+                suffix='.UNTRUSTED') as tmp_dir, \
+                tempfile.TemporaryDirectory() as keys_dir:
+            # rpmkeys -K below trusts only the keys in this database
+            subprocess.check_call(('rpmkeys', '--dbpath', keys_dir,
+                                   '--import', '--', updates_keyring))
             subprocess.check_call(["/usr/libexec/qubes/qfile-dom0-unpacker",
                 str(os.getuid()), tmp_dir, '--only-regular-files'])
             # Verify received files
@@ -109,7 +130,8 @@ def handle_dom0updates(updatevm):
                 os.unlink(tmp_full_path)
                 # _pkgverify_level all: force digest + signature verification
                 # _pkgverify_flags 0x0: force all signatures and digests to be checked
-                rpm_argv = ("rpmkeys", "-K", "--define=_pkgverify_level all",
+                rpm_argv = ("rpmkeys", "-K", "--dbpath", keys_dir,
+                            "--define=_pkgverify_level all",
                             "--define=_pkgverify_flags 0x0", "--", full_path)
                 # rpmkeys output is localized, sigh
                 p = subprocess.Popen(rpm_argv,
