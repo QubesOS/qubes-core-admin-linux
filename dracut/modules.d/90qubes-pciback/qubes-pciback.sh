@@ -52,7 +52,10 @@ fi
 HIDE_PCI=$(set -o pipefail; { lspci -mm -n | awk "/^[^ ]* \"$re/ {print \$1}";}) ||
     die 'Cannot obtain list of PCI devices to unbind.'
 
-manual_pcidevs=$(getarg rd.qubes.hide_pci)
+# getargs prints one line per occurrence, and the option name for one
+# without a value
+manual_pcidevs=$(getargs rd.qubes.hide_pci | grep -vxF rd.qubes.hide_pci)
+manual_pcidevs=${manual_pcidevs//$'\n'/,}
 case $manual_pcidevs in
 (*[!0-9a-f_.:,-]*) warn 'Bogus rd.qubes.hide_pci option - fix your kernel command line!';;
 esac
