@@ -2,12 +2,23 @@ import subprocess
 import os
 import signal
 
+from contextlib import ExitStack
 from logging import Logger
 from typing import Any
 
 
+def _restore_enforcing(log: Logger) -> None:
+    try:
+        subprocess.check_call(["setenforce", "1"])
+    except (OSError, subprocess.CalledProcessError) as exc:
+        log.error("Failed to restore SELinux enforcing mode: %s", exc)
+        raise RuntimeError("Failed to restore SELinux enforcing mode") from exc
+
+
 # pylint: disable=unused-argument
-def fix_meminfo_writer_label(os_data: dict, log: Logger, **kwargs: Any) -> None:
+def fix_meminfo_writer_label(
+    os_data: dict, log: Logger, *, cleanup: ExitStack, **kwargs: Any
+) -> None:
     """
     Fix meminfo-writer SELinux label to make memory ballooning work again
 
@@ -40,7 +51,12 @@ def fix_meminfo_writer_label(os_data: dict, log: Logger, **kwargs: Any) -> None:
                     # half-updated policy interrupting the process. This is
                     # workaround for
                     # https://bugzilla.redhat.com/show_bug.cgi?id=2380156
-                    subprocess.check_call(["setenforce", "0"])
+                    mode = subprocess.check_output(
+                        ["getenforce"], universal_newlines=True
+                    ).strip()
+                    if mode == "Enforcing":
+                        subprocess.check_call(["setenforce", "0"])
+                        cleanup.callback(_restore_enforcing, log)
             except subprocess.CalledProcessError as e:
                 log.error(f"Error processing {meminfo_path}: {e}")
 
