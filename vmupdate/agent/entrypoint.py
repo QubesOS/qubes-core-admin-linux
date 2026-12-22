@@ -3,6 +3,7 @@
 import os
 import sys
 import argparse
+from contextlib import ExitStack
 from logging import Logger, Handler
 from typing import Any
 
@@ -36,22 +37,24 @@ def main(args: list[str] | None = None) -> int:
         agent_type = AgentType.DOM0
     if parsed_args.download_only:
         agent_type = AgentType.UPDATE_VM
-    pkg_mng = get_package_manager(
-        os_data,
-        log,
-        log_handler,
-        log_level,
-        agent_type,
-        parsed_args.no_progress,
-    )
+    with ExitStack() as cleanup:
+        pkg_mng = get_package_manager(
+            os_data,
+            log,
+            log_handler,
+            log_level,
+            agent_type,
+            parsed_args.no_progress,
+            cleanup,
+        )
 
-    log.debug("Running upgrades.")
-    return_code = pkg_mng.upgrade(
-        refresh=not parsed_args.no_refresh,
-        hard_fail=not parsed_args.force_upgrade,
-        remove_obsolete=not parsed_args.leave_obsolete,
-        print_streams=parsed_args.show_output,
-    )
+        log.debug("Running upgrades.")
+        return_code = pkg_mng.upgrade(
+            refresh=not parsed_args.no_refresh,
+            hard_fail=not parsed_args.force_upgrade,
+            remove_obsolete=not parsed_args.leave_obsolete,
+            print_streams=parsed_args.show_output,
+        )
 
     if agent_type is AgentType.VM and return_code in (
         EXIT.OK,
@@ -97,6 +100,7 @@ def get_package_manager(
     log_level: int,
     agent_type: AgentType,
     no_progress: bool,
+    cleanup: ExitStack,
 ) -> Any:
     """
     Returns instance of `PackageManager`.
@@ -110,7 +114,7 @@ def get_package_manager(
     # in case of apt configuration is loaded on `import apt`.
     if agent_type is not AgentType.UPDATE_VM:
         for plugin in plugins.entrypoints:
-            plugin(os_data, log, requirements=requirements)
+            plugin(os_data, log, requirements=requirements, cleanup=cleanup)
 
     if os_data["os_family"] == "RedHat" or agent_type is AgentType.UPDATE_VM:
         PackageManager = import_rhel_package_manager(os_data, log, no_progress)
