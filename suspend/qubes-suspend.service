@@ -7,8 +7,8 @@ StopWhenUnneeded=yes
 Type=oneshot
 RemainAfterExit=yes
 StandardOutput=syslog
-ExecStart=/usr/lib64/pm-utils/sleep.d/52qubes-pause-vms suspend suspend
-ExecStop=/usr/lib64/pm-utils/sleep.d/52qubes-pause-vms resume suspend
+ExecStart=/usr/lib/qubes/qubes-pause-vms suspend suspend
+ExecStop=/usr/lib/qubes/qubes-pause-vms resume suspend
 
 [Install]
 WantedBy=sleep.target
