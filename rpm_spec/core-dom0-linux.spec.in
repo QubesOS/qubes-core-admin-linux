@@ -129,11 +129,9 @@ mkdir -p $RPM_BUILD_ROOT/usr/lib/qubes/qubes-rpc
 cp qubes-rpc/* $RPM_BUILD_ROOT/usr/lib/qubes/qubes-rpc/
 for i in qubes-rpc/*; do ln -s ../../usr/lib/qubes/$i $RPM_BUILD_ROOT/etc/qubes-rpc/$(basename $i); done
 
-### pm-utils
-mkdir -p $RPM_BUILD_ROOT/usr/lib64/pm-utils/sleep.d
-cp pm-utils/52qubes-pause-vms $RPM_BUILD_ROOT/usr/lib64/pm-utils/sleep.d/
-mkdir -p $RPM_BUILD_ROOT%_unitdir
-cp pm-utils/qubes-suspend.service $RPM_BUILD_ROOT%_unitdir
+### Suspend
+install -D -m 0755 suspend/qubes-pause-vms $RPM_BUILD_ROOT/usr/lib/qubes/qubes-pause-vms
+install -D -m 0644 suspend/qubes-suspend.service $RPM_BUILD_ROOT%_unitdir/qubes-suspend.service
 
 ### Dracut module
 mkdir -p $RPM_BUILD_ROOT/usr/lib/dracut/dracut.conf.d
@@ -305,8 +303,7 @@ chmod -x /etc/grub.d/10_linux
 %_bindir/qvm-copy
 %_bindir/qvm-move
 /usr/lib/qubes/qfile-dom0-agent
-# pm-utils
-/usr/lib64/pm-utils/sleep.d/52qubes-pause-vms
+/usr/lib/qubes/qubes-pause-vms
 %_unitdir/qubes-suspend.service
 # Others
 /etc/sysconfig/modules/qubes-dom0.modules
