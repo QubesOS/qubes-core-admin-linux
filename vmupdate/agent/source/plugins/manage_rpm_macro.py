@@ -25,24 +25,13 @@ from logging import Logger
 from typing import Any
 
 
+# pylint: disable=unused-argument
 def manage_rpm_macro(os_data: dict, log: Logger, **kwargs: Any) -> None:
     """
     Prepare requirements depend on os version.
     """
-    if os_data["os_family"] == "RedHat":
+    if os_data["os_family"] == "RedHat" and os_data["id"] != "fedora":
         rpm_macro = "/usr/lib/rpm/macros.d/macros.qubes"
-        if os_data["id"] == "fedora":
-            try:
-                version = int(os_data["release"].split(".")[0])
-            except ValueError:
-                version = 99  # fedora changed its version
-            if version < 33:
-                log.info("Old fedora version detected.")
-                with open(rpm_macro, "w") as file:
-                    file.write(
-                        "# CVE-2021-20271 mitigation\n" "%_pkgverify_level all"
-                    )
-        else:
-            if os.path.exists(rpm_macro):
-                os.remove(rpm_macro)
-            kwargs["requirements"].update({"dnf": "4.7.0", "rpm": "4.14.2"})
+        if os.path.exists(rpm_macro):
+            os.remove(rpm_macro)
+        kwargs["requirements"].update({"dnf": "4.7.0", "rpm": "4.14.2"})
