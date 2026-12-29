@@ -2,12 +2,17 @@ import subprocess
 import os
 import signal
 
-from contextlib import ExitStack
 from logging import Logger
 from typing import Any
 
 
-def _restore_enforcing(log: Logger) -> None:
+# pylint: disable=unused-argument
+def fix_meminfo_writer_label_post(
+    os_data: dict, log: Logger, *, state: dict, **kwargs: Any
+) -> None:
+    """Restore enforcement only if this upgrade disabled it."""
+    if not state.get("restore_enforcing"):
+        return
     try:
         subprocess.check_call(["setenforce", "1"])
     except (OSError, subprocess.CalledProcessError) as exc:
@@ -17,7 +22,7 @@ def _restore_enforcing(log: Logger) -> None:
 
 # pylint: disable=unused-argument
 def fix_meminfo_writer_label(
-    os_data: dict, log: Logger, *, cleanup: ExitStack, **kwargs: Any
+    os_data: dict, log: Logger, *, state: dict, **kwargs: Any
 ) -> None:
     """
     Fix meminfo-writer SELinux label to make memory ballooning work again
@@ -56,7 +61,7 @@ def fix_meminfo_writer_label(
                     ).strip()
                     if mode == "Enforcing":
                         subprocess.check_call(["setenforce", "0"])
-                        cleanup.callback(_restore_enforcing, log)
+                        state["restore_enforcing"] = True
             except subprocess.CalledProcessError as e:
                 log.error(f"Error processing {meminfo_path}: {e}")
 

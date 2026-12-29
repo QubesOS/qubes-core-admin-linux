@@ -3,6 +3,7 @@
 import importlib
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
@@ -17,7 +18,7 @@ def fedora_agent(monkeypatch):
     agent = importlib.import_module("entrypoint")
     plugin = importlib.import_module("source.plugins.fix_meminfo_writer_label")
     monkeypatch.setattr(
-        agent.plugins, "entrypoints", [plugin.fix_meminfo_writer_label]
+        agent.plugins, "modules", {"fix_meminfo_writer_label": plugin}
     )
     logs = Mock(return_value=(Mock(), None, 20, None, None))
     monkeypatch.setattr(agent, "init_logs", logs)
@@ -109,3 +110,53 @@ def test_failed_switch_does_not_schedule_restore(fedora_agent):
     manager.return_value.upgrade.return_value = EXIT.ERR_VM_UPDATE
     agent.main(["--no-cleanup"])
     commands.check_call.assert_called_once_with(["setenforce", "0"])
+
+
+@pytest.mark.parametrize(
+    "result, success",
+    [(EXIT.OK, True), (EXIT.OK_NO_UPDATES, True), (EXIT.ERR_VM_UPDATE, False)],
+)
+def test_post_only_plugin(fedora_agent, result, success):
+    agent, manager, _ = fedora_agent
+    post = Mock()
+    agent.plugins.modules["extra"] = SimpleNamespace(extra_post=post)
+    manager.return_value.upgrade.return_value = result
+    assert agent.main(["--no-cleanup"]) == result
+    post.assert_called_once_with(
+        agent.get_os_data.return_value,
+        agent.init_logs.return_value[0],
+        success=success,
+        state={},
+        requirements=manager.return_value.requirements,
+    )
+
+
+def test_upgrade_exception(fedora_agent):
+    agent, manager, commands = fedora_agent
+    post = Mock()
+    agent.plugins.modules["extra"] = SimpleNamespace(extra_post=post)
+    manager.return_value.upgrade.side_effect = RuntimeError("upgrade failed")
+    with pytest.raises(RuntimeError, match="upgrade failed"):
+        agent.main([])
+    assert post.call_args.kwargs["success"] is False
+    commands.check_call.assert_called_with(["setenforce", "1"])
+
+
+def test_restore_even_if_another_post_hook_fails(fedora_agent):
+    agent, manager, commands = fedora_agent
+    post = Mock(side_effect=RuntimeError("post failed"))
+    agent.plugins.modules["extra"] = SimpleNamespace(extra_post=post)
+    manager.return_value.upgrade.return_value = EXIT.OK
+    with pytest.raises(RuntimeError, match="post failed"):
+        agent.main([])
+    commands.check_call.assert_called_with(["setenforce", "1"])
+
+
+def test_skip_plugins_for_download_only(fedora_agent):
+    agent, manager, commands = fedora_agent
+    post = Mock()
+    agent.plugins.modules["extra"] = SimpleNamespace(extra_post=post)
+    manager.return_value.upgrade.return_value = EXIT.OK
+    assert agent.main(["--download-only", "--no-cleanup"]) == EXIT.OK
+    commands.check_call.assert_not_called()
+    post.assert_not_called()
