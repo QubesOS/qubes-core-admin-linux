@@ -346,15 +346,14 @@ class QubeConnection:
                 continue
             if not progress_finished:
                 try:
-                    progress = float(line)
-                except ValueError:
-                    try:
-                        progress = float(line.split()[-1])
-                    except ValueError:
-                        self.status_notifier.put(
-                            FormatedLine(self.qube.name, "err", line)
-                        )
-                        continue
+                    progress = float(line.split()[-1])
+                    if not 0.0 <= progress <= 100.0:
+                        raise ValueError
+                except (IndexError, ValueError):
+                    self.status_notifier.put(
+                        FormatedLine(self.qube.name, "err", line)
+                    )
+                    continue
 
                 if progress == 100.0:
                     progress_finished = True
