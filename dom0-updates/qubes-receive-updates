@@ -123,7 +123,8 @@ def handle_dom0updates(updatevm):
                         'Domain ' + source + ' sent not regular file')
                 try:
                     subprocess.check_call((
-                        'rpmcanon', '--allow-old-pkgs', '--',
+                        'rpmcanon', '--allow-old-pkgs', f'--dbpath={keys_dir}',
+                        '--',
                         tmp_full_path, full_path))
                 except subprocess.CalledProcessError:
                     raise Exception('Error canonicalizing ' + tmp_full_path)
