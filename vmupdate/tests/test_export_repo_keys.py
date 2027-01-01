@@ -171,6 +171,18 @@ def test_dnf_error(export_keys):
     assert "cannot find signing keys" not in stderr
 
 
+def test_keyring_replaced_not_rewritten(export_keys, tmp_path):
+    """A transfer that has the old keyring open must read all of it"""
+    keyring = tmp_path / "keyring.asc"
+    keyring.write_text("old keys\n")
+    with keyring.open() as opened:
+        returncode, keys, _, _ = export_keys()
+        assert opened.read() == "old keys\n"
+    assert returncode == 0
+    assert keys == ["4.3-primary"]
+    assert not list(tmp_path.glob("keyring.asc.*"))
+
+
 def test_keyring_readable_with_strict_umask(export_keys):
     returncode, keys, _, mode = export_keys(umask=0o077)
     assert returncode == 0
