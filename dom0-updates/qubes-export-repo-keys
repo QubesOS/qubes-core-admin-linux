@@ -46,5 +46,8 @@ if [ "${#keys[@]}" -eq 0 ]; then
     echo "ERROR: cannot find signing keys of the enabled repositories" >&2
     exit 1
 fi
-# qubes-receive-updates reads it as the user who runs qrexec services
-cat -- "${keys[@]}" > "$keyring" && chmod 0644 -- "$keyring"
+# qubes-receive-updates reads it as the user who runs qrexec services, and
+# must never see a partial file
+tmp=$(mktemp -- "$keyring.XXXXXX") || exit
+trap 'rm -f -- "$tmp"' EXIT
+cat -- "${keys[@]}" > "$tmp" && chmod 0644 -- "$tmp" && mv -- "$tmp" "$keyring"
