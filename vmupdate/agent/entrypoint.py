@@ -36,27 +36,31 @@ def main(args: list[str] | None = None) -> int:
         agent_type = AgentType.DOM0
     if parsed_args.download_only:
         agent_type = AgentType.UPDATE_VM
-    pkg_mng = get_package_manager(
-        os_data,
-        log,
-        log_handler,
-        log_level,
-        agent_type,
-        parsed_args.no_progress,
-    )
+    # Plugins must run before package manager imports (apt reads its
+    # configuration at import time).
+    with plugins.run(
+        os_data, log, enabled=agent_type is not AgentType.UPDATE_VM
+    ) as update:
+        pkg_mng = get_package_manager(
+            os_data,
+            log,
+            log_handler,
+            log_level,
+            agent_type,
+            parsed_args.no_progress,
+            update.requirements,
+        )
 
-    log.debug("Running upgrades.")
-    return_code = pkg_mng.upgrade(
-        refresh=not parsed_args.no_refresh,
-        hard_fail=not parsed_args.force_upgrade,
-        remove_obsolete=not parsed_args.leave_obsolete,
-        print_streams=parsed_args.show_output,
-    )
+        log.debug("Running upgrades.")
+        return_code = pkg_mng.upgrade(
+            refresh=not parsed_args.no_refresh,
+            hard_fail=not parsed_args.force_upgrade,
+            remove_obsolete=not parsed_args.leave_obsolete,
+            print_streams=parsed_args.show_output,
+        )
+        update.success = return_code in (EXIT.OK, EXIT.OK_NO_UPDATES)
 
-    if agent_type is AgentType.VM and return_code in (
-        EXIT.OK,
-        EXIT.OK_NO_UPDATES,
-    ):
+    if agent_type is AgentType.VM and update.success:
         hook_result = run_post_update_hook(
             POST_UPDATE_HOOK, log, print_streams=parsed_args.show_output
         )
@@ -97,6 +101,7 @@ def get_package_manager(
     log_level: int,
     agent_type: AgentType,
     no_progress: bool,
+    requirements: dict,
 ) -> Any:
     """
     Returns instance of `PackageManager`.
@@ -105,13 +110,6 @@ def get_package_manager(
     cli based version is returned.
     """
     # pylint: disable=import-outside-toplevel
-    requirements: dict = {}
-    # plugins MUST be applied before import anything from package managers.
-    # in case of apt configuration is loaded on `import apt`.
-    if agent_type is not AgentType.UPDATE_VM:
-        for plugin in plugins.entrypoints:
-            plugin(os_data, log, requirements=requirements)
-
     if os_data["os_family"] == "RedHat" or agent_type is AgentType.UPDATE_VM:
         PackageManager = import_rhel_package_manager(os_data, log, no_progress)
     elif os_data["os_family"] == "Debian":
